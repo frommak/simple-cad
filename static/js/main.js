@@ -2,13 +2,20 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
+// Global variables for the 3D scene
 let camera, scene, renderer, controls;
+// Global variables for the 2D sketching
 let sketchCanvas, sketchCtx, sketchMode = false, drawing = false;
 let currentLine = [], sketchLines = [];
 
 init();
 animate();
 
+/**
+ * Initializes the entire application.
+ * Sets up the 3D scene, camera, renderer, controls, and lights.
+ * Sets up the 2D sketch canvas and UI event listeners.
+ */
 function init() {
     // DOM Elements
     const viewerContainer = document.getElementById('viewer-container');
@@ -18,7 +25,6 @@ function init() {
     const lineBtn = document.getElementById('line-btn');
     const extrudeBtn = document.getElementById('extrude-btn');
 
-    // Setup sketch canvas
     sketchCanvas.width = window.innerWidth;
     sketchCanvas.height = window.innerHeight;
 
@@ -47,13 +53,16 @@ function init() {
 
     // --- UI Listeners ---
     sketchBtn.addEventListener('click', toggleSketchMode);
-    lineBtn.addEventListener('click', () => { /* For now, line is default */ });
+    lineBtn.addEventListener('click', () => { /* For now, line is default tool */ });
     extrudeBtn.addEventListener('click', extrude);
     sketchCanvas.addEventListener('mousedown', onMouseDown);
     sketchCanvas.addEventListener('mousemove', onMouseMove);
     window.addEventListener('resize', onWindowResize, false);
 }
 
+/**
+ * Sends the current sketch data to the backend for extrusion.
+ */
 function extrude() {
     if (sketchLines.length === 0) {
         alert("Sketch is empty. Draw some lines first.");
@@ -62,38 +71,37 @@ function extrude() {
 
     fetch('/extrude', {
         method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ lines: sketchLines }),
     })
     .then(response => response.json())
     .then(data => {
         if (data.status === 'success') {
-            console.log('Extrusion successful');
-            // Exit sketch mode and reload the model
-            toggleSketchMode();
-            loadModel();
+            toggleSketchMode(); // Exit sketch mode
+            loadModel(); // Reload the updated model
         } else {
-            console.error('Extrusion failed:', data.message);
             alert('Extrusion failed: ' + data.message);
         }
     })
-    .catch((error) => {
-        console.error('Error:', error);
+    .catch(error => {
+        console.error('Error during extrusion:', error);
         alert('An error occurred during extrusion.');
     });
 }
 
+/**
+ * Loads the 3D model from the backend.
+ * It clears any existing model and loads the new one.
+ */
 function loadModel() {
-    // Clear existing model
     const existingModel = scene.getObjectByName("current_model");
     if (existingModel) {
         scene.remove(existingModel);
     }
 
     const loader = new GLTFLoader();
-    loader.load(`/model.gltf?t=${new Date().getTime()}`, (gltf) => { // Cache busting
+    // Add a cache-busting query parameter
+    loader.load(`/model.gltf?t=${new Date().getTime()}`, (gltf) => {
         gltf.scene.name = "current_model";
         scene.add(gltf.scene);
     }, undefined, (error) => {
@@ -101,27 +109,28 @@ function loadModel() {
     });
 }
 
+/**
+ * Toggles between the 3D view and the 2D sketch mode.
+ */
 function toggleSketchMode() {
     sketchMode = !sketchMode;
+    sketchCanvas.style.display = sketchMode ? 'block' : 'none';
+    document.getElementById('line-btn').style.display = sketchMode ? 'inline-block' : 'none';
+    document.getElementById('extrude-btn').style.display = sketchMode ? 'inline-block' : 'none';
+    document.getElementById('sketch-btn').textContent = sketchMode ? 'Finish Sketch' : 'New Sketch';
+    controls.enabled = !sketchMode;
+
     if (sketchMode) {
-        sketchCanvas.style.display = 'block';
-        document.getElementById('line-btn').style.display = 'inline-block';
-        document.getElementById('extrude-btn').style.display = 'inline-block';
-        document.getElementById('sketch-btn').textContent = 'Finish Sketch';
-        controls.enabled = false;
-        // Reset sketch
         sketchLines = [];
         currentLine = [];
         drawSketch();
-    } else {
-        sketchCanvas.style.display = 'none';
-        document.getElementById('line-btn').style.display = 'none';
-        document.getElementById('extrude-btn').style.display = 'none';
-        document.getElementById('sketch-btn').textContent = 'New Sketch';
-        controls.enabled = true;
     }
 }
 
+/**
+ * Handles the mouse down event for drawing on the sketch canvas.
+ * @param {MouseEvent} event The mouse event.
+ */
 function onMouseDown(event) {
     if (!sketchMode) return;
     const point = { x: event.clientX, y: event.clientY };
@@ -138,18 +147,25 @@ function onMouseDown(event) {
     drawSketch();
 }
 
+/**
+ * Handles the mouse move event for "rubber-band" drawing.
+ * @param {MouseEvent} event The mouse event.
+ */
 function onMouseMove(event) {
     if (!sketchMode || !drawing) return;
     const point = { x: event.clientX, y: event.clientY };
-    drawSketch(point); // Draw with a temporary endpoint for rubber-banding
+    drawSketch(point);
 }
 
+/**
+ * Clears and redraws the entire 2D sketch on the canvas.
+ * @param {object} [tempPoint] - A temporary point for rubber-band line drawing.
+ */
 function drawSketch(tempPoint) {
     sketchCtx.clearRect(0, 0, sketchCanvas.width, sketchCanvas.height);
     sketchCtx.strokeStyle = 'blue';
     sketchCtx.lineWidth = 2;
 
-    // Draw completed lines
     for (const line of sketchLines) {
         sketchCtx.beginPath();
         sketchCtx.moveTo(line[0].x, line[0].y);
@@ -157,7 +173,6 @@ function drawSketch(tempPoint) {
         sketchCtx.stroke();
     }
 
-    // Draw the line currently being created
     if (currentLine.length > 0) {
         sketchCtx.beginPath();
         sketchCtx.moveTo(currentLine[0].x, currentLine[0].y);
@@ -169,6 +184,9 @@ function drawSketch(tempPoint) {
     }
 }
 
+/**
+ * Handles the window resize event to keep the canvases and camera updated.
+ */
 function onWindowResize() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -180,6 +198,9 @@ function onWindowResize() {
     }
 }
 
+/**
+ * The main animation loop. Renders the scene on each frame.
+ */
 function animate() {
     requestAnimationFrame(animate);
     controls.update();
