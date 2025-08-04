@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
 // Global variables for the 3D scene
 let camera, scene, renderer, controls;
@@ -89,18 +90,21 @@ function extrude() {
  * Loads the 3D model from the backend.
  */
 function loadModel() {
-    const modelPath = `/static/models/model.json?t=${new Date().getTime()}`;
+    const modelPath = `/static/models/model.stl?t=${new Date().getTime()}`;
     console.log(`Attempting to load model from ${modelPath}...`);
     const existingModel = scene.getObjectByName("current_model");
     if (existingModel) {
         console.log("Removing existing model from scene.");
         scene.remove(existingModel);
     }
-    const loader = new THREE.ObjectLoader();
-    loader.load(modelPath, (obj) => {
+
+    const loader = new STLLoader();
+    loader.load(modelPath, (geometry) => {
         console.info("Model loaded successfully.");
-        obj.name = "current_model";
-        scene.add(obj);
+        const material = new THREE.MeshPhongMaterial({ color: 0xAAAAAA, specular: 0x111111, shininess: 200 });
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.name = "current_model";
+        scene.add(mesh);
     }, undefined, (error) => {
         console.error('An error happened while loading the model:', error);
     });

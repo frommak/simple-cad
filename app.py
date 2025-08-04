@@ -17,7 +17,7 @@ app = Flask(__name__)
 
 MODEL_DIR = "static/models"
 MODEL_STATE_FILE = os.path.join(MODEL_DIR, "model.step")
-MODEL_VIEW_FILE = os.path.join(MODEL_DIR, "model.json")
+MODEL_VIEW_FILE = os.path.join(MODEL_DIR, "model.stl")
 os.makedirs(MODEL_DIR, exist_ok=True)
 
 def get_current_model():
@@ -40,7 +40,7 @@ def save_model(model):
     exporters.export(
         model,
         MODEL_VIEW_FILE,
-        exportType=exporters.ExportTypes.TJS
+        exportType=exporters.ExportTypes.STL
     )
     logging.info("Save and export complete.")
 
