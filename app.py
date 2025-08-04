@@ -57,14 +57,6 @@ def index():
         save_model(base_model)
     return render_template('index.html')
 
-@app.route('/model.json')
-def get_model_json():
-    """Provides the current 3D model in Three.js JSON format."""
-    if not os.path.exists(MODEL_VIEW_FILE):
-        logging.warning(f"Model file not found at {MODEL_VIEW_FILE}")
-        return "Model not found.", 404
-    return send_file(MODEL_VIEW_FILE)
-
 @app.route('/extrude', methods=['POST'])
 def extrude_sketch():
     """

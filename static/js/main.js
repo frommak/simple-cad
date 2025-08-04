@@ -89,14 +89,15 @@ function extrude() {
  * Loads the 3D model from the backend.
  */
 function loadModel() {
-    console.log("Attempting to load model from /model.json...");
+    const modelPath = `/static/models/model.json?t=${new Date().getTime()}`;
+    console.log(`Attempting to load model from ${modelPath}...`);
     const existingModel = scene.getObjectByName("current_model");
     if (existingModel) {
         console.log("Removing existing model from scene.");
         scene.remove(existingModel);
     }
     const loader = new THREE.ObjectLoader();
-    loader.load(`/model.json?t=${new Date().getTime()}`, (obj) => {
+    loader.load(modelPath, (obj) => {
         console.info("Model loaded successfully.");
         obj.name = "current_model";
         scene.add(obj);
