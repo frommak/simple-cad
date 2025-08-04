@@ -90,14 +90,14 @@ function loadModel() {
     if (existingModel) {
         scene.remove(existingModel);
     }
-    const loader = new THREE.ObjectLoader();
-    loader.load(`/model.json?t=${new Date().getTime()}`, (obj) => {
+    const loader = new THREE.BufferGeometryLoader();
+    loader.load(`/model.json?t=${new Date().getTime()}`, (geometry) => {
         const material = new THREE.MeshStandardMaterial({
             color: 0xeeeeee,
             metalness: 0.5,
             roughness: 0.4
         });
-        const mesh = new THREE.Mesh(obj, material);
+        const mesh = new THREE.Mesh(geometry, material);
         mesh.name = "current_model";
         scene.add(mesh);
     }, undefined, (error) => {
