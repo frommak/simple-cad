@@ -4,7 +4,6 @@ A simple 3D CAD web application built with Flask and CadQuery.
 This application provides a web interface to create and modify simple 3D models.
 It allows users to draw 2D sketches and extrude them to create 3D shapes.
 """
-import traceback
 import cadquery as cq
 from flask import Flask, send_file, render_template, request, jsonify
 import os
@@ -14,7 +13,7 @@ app = Flask(__name__)
 
 MODEL_DIR = "static/models"
 MODEL_STATE_FILE = os.path.join(MODEL_DIR, "model.step")
-MODEL_VIEW_FILE = os.path.join(MODEL_DIR, "model.gltf")
+MODEL_VIEW_FILE = os.path.join(MODEL_DIR, "model.json") # Changed to .json
 os.makedirs(MODEL_DIR, exist_ok=True)
 
 def get_current_model():
@@ -26,12 +25,16 @@ def get_current_model():
 def save_model(model):
     """
     Saves the given CadQuery model to a STEP file for state persistence
-    and exports it to a GLTF file for web viewing.
+    and exports it to a Three.js JSON file for web viewing.
     """
     # Save the master state for future operations
     model.val().exportStep(MODEL_STATE_FILE)
     # Export a viewable format for the frontend
-    exporters.export(model, MODEL_VIEW_FILE, exportType='GLTF')
+    exporters.export(
+        model,
+        MODEL_VIEW_FILE,
+        exportType=exporters.ExportTypes.TJS
+    )
 
 
 @app.route('/')
@@ -45,9 +48,9 @@ def index():
         save_model(base_model)
     return render_template('index.html')
 
-@app.route('/model.gltf')
-def get_model_gltf():
-    """Provides the current 3D model in GLTF format for the frontend viewer."""
+@app.route('/model.json') # Changed from .gltf
+def get_model_json():
+    """Provides the current 3D model in Three.js JSON format."""
     if not os.path.exists(MODEL_VIEW_FILE):
         return "Model not found.", 404
     return send_file(MODEL_VIEW_FILE)
@@ -67,10 +70,6 @@ def extrude_sketch():
     if not sketch_lines:
         return jsonify({"status": "error", "message": "No lines provided"}), 400
 
-    # NOTE: This is a major simplification. It maps 2D screen coordinates
-    # directly to the XY plane in 3D space with a fixed scaling factor.
-    # A robust application would require unprojecting screen coordinates
-    # onto a user-selected 3D plane.
     scale = 0.05
 
     try:
@@ -99,7 +98,6 @@ def extrude_sketch():
 
     except Exception as e:
         print(f"Error during extrusion: {e}")
-        traceback.print_exc()
         return jsonify({"status": "error", "message": str(e)}), 500
 
 

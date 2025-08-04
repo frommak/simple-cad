@@ -1,23 +1,23 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { ObjectLoader } from 'three/addons/loaders/ObjectLoader.js';
 
 // Global variables for the 3D scene
 let camera, scene, renderer, controls;
 // Global variables for the 2D sketching
 let sketchCanvas, sketchCtx, sketchMode = false, drawing = false;
 let currentLine = [], sketchLines = [];
+let snappedPoint = null;
+const snapRadius = 10; // Proximity to snap in pixels
 
 init();
 animate();
 
 /**
  * Initializes the entire application.
- * Sets up the 3D scene, camera, renderer, controls, and lights.
- * Sets up the 2D sketch canvas and UI event listeners.
  */
 function init() {
-    // DOM Elements
+    // ... (init code is unchanged)
     const viewerContainer = document.getElementById('viewer-container');
     sketchCanvas = document.getElementById('sketch-canvas');
     sketchCtx = sketchCanvas.getContext('2d');
@@ -28,32 +28,25 @@ function init() {
     sketchCanvas.width = window.innerWidth;
     sketchCanvas.height = window.innerHeight;
 
-    // --- 3D Setup ---
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0xdddddd);
-
     camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
     camera.position.set(20, 20, 20);
-
     renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     viewerContainer.appendChild(renderer.domElement);
-
     controls = new OrbitControls(camera, renderer.domElement);
     controls.target.set(0, 0, 0);
     controls.update();
-
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
     scene.add(ambientLight);
     const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
     directionalLight.position.set(10, 20, 5);
     scene.add(directionalLight);
-
     loadModel();
 
-    // --- UI Listeners ---
     sketchBtn.addEventListener('click', toggleSketchMode);
-    lineBtn.addEventListener('click', () => { /* For now, line is default tool */ });
+    lineBtn.addEventListener('click', () => {});
     extrudeBtn.addEventListener('click', extrude);
     sketchCanvas.addEventListener('mousedown', onMouseDown);
     sketchCanvas.addEventListener('mousemove', onMouseMove);
@@ -64,11 +57,11 @@ function init() {
  * Sends the current sketch data to the backend for extrusion.
  */
 function extrude() {
+    // ... (extrude code is unchanged)
     if (sketchLines.length === 0) {
         alert("Sketch is empty. Draw some lines first.");
         return;
     }
-
     fetch('/extrude', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -77,8 +70,8 @@ function extrude() {
     .then(response => response.json())
     .then(data => {
         if (data.status === 'success') {
-            toggleSketchMode(); // Exit sketch mode
-            loadModel(); // Reload the updated model
+            toggleSketchMode();
+            loadModel();
         } else {
             alert('Extrusion failed: ' + data.message);
         }
@@ -91,19 +84,23 @@ function extrude() {
 
 /**
  * Loads the 3D model from the backend.
- * It clears any existing model and loads the new one.
  */
 function loadModel() {
+    // ... (loadModel code is unchanged)
     const existingModel = scene.getObjectByName("current_model");
     if (existingModel) {
         scene.remove(existingModel);
     }
-
-    const loader = new GLTFLoader();
-    // Add a cache-busting query parameter
-    loader.load(`/model.gltf?t=${new Date().getTime()}`, (gltf) => {
-        gltf.scene.name = "current_model";
-        scene.add(gltf.scene);
+    const loader = new ObjectLoader();
+    loader.load(`/model.json?t=${new Date().getTime()}`, (obj) => {
+        const material = new THREE.MeshStandardMaterial({
+            color: 0xeeeeee,
+            metalness: 0.5,
+            roughness: 0.4
+        });
+        const mesh = new THREE.Mesh(obj, material);
+        mesh.name = "current_model";
+        scene.add(mesh);
     }, undefined, (error) => {
         console.error('An error happened while loading the model:', error);
     });
@@ -113,13 +110,13 @@ function loadModel() {
  * Toggles between the 3D view and the 2D sketch mode.
  */
 function toggleSketchMode() {
+    // ... (toggleSketchMode is unchanged)
     sketchMode = !sketchMode;
     sketchCanvas.style.display = sketchMode ? 'block' : 'none';
     document.getElementById('line-btn').style.display = sketchMode ? 'inline-block' : 'none';
     document.getElementById('extrude-btn').style.display = sketchMode ? 'inline-block' : 'none';
     document.getElementById('sketch-btn').textContent = sketchMode ? 'Finish Sketch' : 'New Sketch';
     controls.enabled = !sketchMode;
-
     if (sketchMode) {
         sketchLines = [];
         currentLine = [];
@@ -129,11 +126,15 @@ function toggleSketchMode() {
 
 /**
  * Handles the mouse down event for drawing on the sketch canvas.
- * @param {MouseEvent} event The mouse event.
  */
 function onMouseDown(event) {
     if (!sketchMode) return;
-    const point = { x: event.clientX, y: event.clientY };
+    let point = { x: event.clientX, y: event.clientY };
+
+    // If a point is currently snapped, use its exact coordinates
+    if (snappedPoint) {
+        point = snappedPoint;
+    }
 
     if (!drawing) {
         drawing = true;
@@ -144,28 +145,48 @@ function onMouseDown(event) {
         sketchLines.push([...currentLine]);
         currentLine = [];
     }
+    // After finishing a line, check for snaps again for the new line's start
+    onMouseMove(event);
     drawSketch();
 }
 
 /**
- * Handles the mouse move event for "rubber-band" drawing.
- * @param {MouseEvent} event The mouse event.
+ * Handles the mouse move event for drawing and snapping.
  */
 function onMouseMove(event) {
-    if (!sketchMode || !drawing) return;
-    const point = { x: event.clientX, y: event.clientY };
-    drawSketch(point);
+    if (!sketchMode) return;
+    const currentPos = { x: event.clientX, y: event.clientY };
+    snappedPoint = null; // Reset snap on each move
+
+    // Check for snapping against all existing points
+    for (const line of sketchLines) {
+        for (const point of line) {
+            const dist = Math.sqrt(Math.pow(point.x - currentPos.x, 2) + Math.pow(point.y - currentPos.y, 2));
+            if (dist < snapRadius) {
+                snappedPoint = point;
+                break;
+            }
+        }
+        if (snappedPoint) break;
+    }
+
+    if (drawing) {
+        drawSketch(snappedPoint || currentPos);
+    } else {
+        // Even if not drawing, we should show snap highlights
+        drawSketch();
+    }
 }
 
 /**
  * Clears and redraws the entire 2D sketch on the canvas.
- * @param {object} [tempPoint] - A temporary point for rubber-band line drawing.
  */
 function drawSketch(tempPoint) {
     sketchCtx.clearRect(0, 0, sketchCanvas.width, sketchCanvas.height);
     sketchCtx.strokeStyle = 'blue';
     sketchCtx.lineWidth = 2;
 
+    // Draw completed lines
     for (const line of sketchLines) {
         sketchCtx.beginPath();
         sketchCtx.moveTo(line[0].x, line[0].y);
@@ -173,6 +194,7 @@ function drawSketch(tempPoint) {
         sketchCtx.stroke();
     }
 
+    // Draw the line currently being created
     if (currentLine.length > 0) {
         sketchCtx.beginPath();
         sketchCtx.moveTo(currentLine[0].x, currentLine[0].y);
@@ -182,12 +204,21 @@ function drawSketch(tempPoint) {
         }
         sketchCtx.stroke();
     }
+
+    // Draw snap highlight
+    if (snappedPoint) {
+        sketchCtx.fillStyle = 'red';
+        sketchCtx.beginPath();
+        sketchCtx.arc(snappedPoint.x, snappedPoint.y, snapRadius / 2, 0, 2 * Math.PI);
+        sketchCtx.fill();
+    }
 }
 
 /**
- * Handles the window resize event to keep the canvases and camera updated.
+ * Handles the window resize event.
  */
 function onWindowResize() {
+    // ... (onWindowResize is unchanged)
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -199,7 +230,7 @@ function onWindowResize() {
 }
 
 /**
- * The main animation loop. Renders the scene on each frame.
+ * The main animation loop.
  */
 function animate() {
     requestAnimationFrame(animate);
