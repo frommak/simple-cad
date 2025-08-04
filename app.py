@@ -53,7 +53,7 @@ def index():
     """
     if not os.path.exists(MODEL_STATE_FILE):
         logging.info("Creating default base model.")
-        base_model = cq.Workplane("XY").box(1, 1, 1, centered=(True, True, False))
+        base_model = cq.Workplane("XY").box(25, 1, 25, centered=(True, False, True))
         save_model(base_model)
     return render_template('index.html')
 
@@ -69,7 +69,6 @@ def extrude_sketch():
     plane_normal = data.get('plane_normal')
     extrude_length = data.get('extrude_length', 10)
     extrude_type = data.get('extrude_type', 'add')
-
 
     if not sketch_lines:
         logging.warning("Extrude request received with no lines.")
@@ -95,9 +94,12 @@ def extrude_sketch():
 
         sketch = sketch.close()
 
-        extruded_shape = sketch.extrude(extrude_length)
+        extruded_shape = sketch.extrude(
+            extrude_length if extrude_type == "add" else -extrude_length
+        )
 
         base_model = get_current_model()
+
         if base_model:
             if extrude_type == 'add':
                 logging.info("Unioning new shape with existing model.")
