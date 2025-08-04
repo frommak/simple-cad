@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { ObjectLoader } from 'three/addons/loaders/ObjectLoader.js';
 
 // Global variables for the 3D scene
 let camera, scene, renderer, controls;
@@ -91,7 +90,7 @@ function loadModel() {
     if (existingModel) {
         scene.remove(existingModel);
     }
-    const loader = new ObjectLoader();
+    const loader = new THREE.ObjectLoader();
     loader.load(`/model.json?t=${new Date().getTime()}`, (obj) => {
         const material = new THREE.MeshStandardMaterial({
             color: 0xeeeeee,
