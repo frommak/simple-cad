@@ -127,7 +127,14 @@ function loadModel() {
         const mesh = new THREE.Mesh(geometry, material);
         mesh.name = "current_model";
         scene.add(mesh);
-    }, undefined, (error) => {
+
+        // Create edges geometry with a threshold for sharp edges
+        const edges = new THREE.EdgesGeometry( geometry, 20 ); // 20-degree angle threshold
+        const lineMaterial = new THREE.LineBasicMaterial( { color: 0x000000, linewidth: 1.0 } );
+        const line = new THREE.LineSegments( edges, lineMaterial );
+        scene.add( line );
+    }, undefined, ( error ) =>
+    {
         console.error('An error happened while loading the model:', error);
     });
 }
