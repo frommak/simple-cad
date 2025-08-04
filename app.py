@@ -4,6 +4,7 @@ A simple 3D CAD web application built with Flask and CadQuery.
 This application provides a web interface to create and modify simple 3D models.
 It allows users to draw 2D sketches and extrude them to create 3D shapes.
 """
+import traceback
 import cadquery as cq
 from flask import Flask, send_file, render_template, request, jsonify
 import os
@@ -98,6 +99,7 @@ def extrude_sketch():
 
     except Exception as e:
         print(f"Error during extrusion: {e}")
+        traceback.print_exc()
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
