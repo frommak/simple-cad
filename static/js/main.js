@@ -16,7 +16,7 @@ animate();
  * Initializes the entire application.
  */
 function init() {
-    // ... (init code is unchanged)
+    console.log("Initializing application...");
     const viewerContainer = document.getElementById('viewer-container');
     sketchCanvas = document.getElementById('sketch-canvas');
     sketchCtx = sketchCanvas.getContext('2d');
@@ -42,6 +42,7 @@ function init() {
     const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
     directionalLight.position.set(10, 20, 5);
     scene.add(directionalLight);
+
     loadModel();
 
     sketchBtn.addEventListener('click', toggleSketchMode);
@@ -50,17 +51,18 @@ function init() {
     sketchCanvas.addEventListener('mousedown', onMouseDown);
     sketchCanvas.addEventListener('mousemove', onMouseMove);
     window.addEventListener('resize', onWindowResize, false);
+    console.log("Initialization complete.");
 }
 
 /**
  * Sends the current sketch data to the backend for extrusion.
  */
 function extrude() {
-    // ... (extrude code is unchanged)
     if (sketchLines.length === 0) {
         alert("Sketch is empty. Draw some lines first.");
         return;
     }
+    console.log(`Sending sketch with ${sketchLines.length} lines to backend for extrusion.`);
     fetch('/extrude', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -69,14 +71,16 @@ function extrude() {
     .then(response => response.json())
     .then(data => {
         if (data.status === 'success') {
+            console.info("Extrusion successful.");
             toggleSketchMode();
             loadModel();
         } else {
+            console.error('Extrusion failed:', data.message);
             alert('Extrusion failed: ' + data.message);
         }
     })
     .catch(error => {
-        console.error('Error during extrusion:', error);
+        console.error('Error during extrusion request:', error);
         alert('An error occurred during extrusion.');
     });
 }
@@ -85,21 +89,17 @@ function extrude() {
  * Loads the 3D model from the backend.
  */
 function loadModel() {
-    // ... (loadModel code is unchanged)
+    console.log("Attempting to load model from /model.json...");
     const existingModel = scene.getObjectByName("current_model");
     if (existingModel) {
+        console.log("Removing existing model from scene.");
         scene.remove(existingModel);
     }
-    const loader = new THREE.BufferGeometryLoader();
-    loader.load(`/model.json?t=${new Date().getTime()}`, (geometry) => {
-        const material = new THREE.MeshStandardMaterial({
-            color: 0xeeeeee,
-            metalness: 0.5,
-            roughness: 0.4
-        });
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.name = "current_model";
-        scene.add(mesh);
+    const loader = new THREE.ObjectLoader();
+    loader.load(`/model.json?t=${new Date().getTime()}`, (obj) => {
+        console.info("Model loaded successfully.");
+        obj.name = "current_model";
+        scene.add(obj);
     }, undefined, (error) => {
         console.error('An error happened while loading the model:', error);
     });
@@ -109,8 +109,8 @@ function loadModel() {
  * Toggles between the 3D view and the 2D sketch mode.
  */
 function toggleSketchMode() {
-    // ... (toggleSketchMode is unchanged)
     sketchMode = !sketchMode;
+    console.log(`Toggling sketch mode. New mode: ${sketchMode ? 'On' : 'Off'}`);
     sketchCanvas.style.display = sketchMode ? 'block' : 'none';
     document.getElementById('line-btn').style.display = sketchMode ? 'inline-block' : 'none';
     document.getElementById('extrude-btn').style.display = sketchMode ? 'inline-block' : 'none';
@@ -130,8 +130,8 @@ function onMouseDown(event) {
     if (!sketchMode) return;
     let point = { x: event.clientX, y: event.clientY };
 
-    // If a point is currently snapped, use its exact coordinates
     if (snappedPoint) {
+        console.log("Using snapped point:", snappedPoint);
         point = snappedPoint;
     }
 
@@ -142,9 +142,9 @@ function onMouseDown(event) {
         drawing = false;
         currentLine.push(point);
         sketchLines.push([...currentLine]);
+        console.log(`Finished line. Total lines: ${sketchLines.length}`);
         currentLine = [];
     }
-    // After finishing a line, check for snaps again for the new line's start
     onMouseMove(event);
     drawSketch();
 }
@@ -155,9 +155,9 @@ function onMouseDown(event) {
 function onMouseMove(event) {
     if (!sketchMode) return;
     const currentPos = { x: event.clientX, y: event.clientY };
-    snappedPoint = null; // Reset snap on each move
+    let oldSnap = snappedPoint;
+    snappedPoint = null;
 
-    // Check for snapping against all existing points
     for (const line of sketchLines) {
         for (const point of line) {
             const dist = Math.sqrt(Math.pow(point.x - currentPos.x, 2) + Math.pow(point.y - currentPos.y, 2));
@@ -169,10 +169,12 @@ function onMouseMove(event) {
         if (snappedPoint) break;
     }
 
+    if (snappedPoint && !oldSnap) console.log("Snap acquired.");
+    if (!snappedPoint && oldSnap) console.log("Snap released.");
+
     if (drawing) {
         drawSketch(snappedPoint || currentPos);
     } else {
-        // Even if not drawing, we should show snap highlights
         drawSketch();
     }
 }
@@ -185,7 +187,6 @@ function drawSketch(tempPoint) {
     sketchCtx.strokeStyle = 'blue';
     sketchCtx.lineWidth = 2;
 
-    // Draw completed lines
     for (const line of sketchLines) {
         sketchCtx.beginPath();
         sketchCtx.moveTo(line[0].x, line[0].y);
@@ -193,7 +194,6 @@ function drawSketch(tempPoint) {
         sketchCtx.stroke();
     }
 
-    // Draw the line currently being created
     if (currentLine.length > 0) {
         sketchCtx.beginPath();
         sketchCtx.moveTo(currentLine[0].x, currentLine[0].y);
@@ -204,7 +204,6 @@ function drawSketch(tempPoint) {
         sketchCtx.stroke();
     }
 
-    // Draw snap highlight
     if (snappedPoint) {
         sketchCtx.fillStyle = 'red';
         sketchCtx.beginPath();
@@ -217,7 +216,6 @@ function drawSketch(tempPoint) {
  * Handles the window resize event.
  */
 function onWindowResize() {
-    // ... (onWindowResize is unchanged)
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
