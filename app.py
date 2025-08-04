@@ -30,7 +30,7 @@ def save_model(model):
     # Save the master state for future operations
     model.val().exportStep(MODEL_STATE_FILE)
     # Export a viewable format for the frontend
-    exporters.export(model, MODEL_VIEW_FILE)
+    exporters.export(model, MODEL_VIEW_FILE, exportType='GLTF')
 
 
 @app.route('/')
