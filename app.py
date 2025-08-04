@@ -65,32 +65,48 @@ def extrude_sketch():
     logging.info("Received request to /extrude")
     data = request.json
     sketch_lines = data.get('lines')
+    plane_origin = data.get('plane_origin')
+    plane_normal = data.get('plane_normal')
+    extrude_length = data.get('extrude_length', 10)
+    extrude_type = data.get('extrude_type', 'add')
+
 
     if not sketch_lines:
         logging.warning("Extrude request received with no lines.")
         return jsonify({"status": "error", "message": "No lines provided"}), 400
 
     logging.info(f"Processing sketch with {len(sketch_lines)} lines.")
-    scale = 0.05
 
     try:
-        sketch = cq.Workplane("XY")
+        if plane_origin and plane_normal:
+            plane = cq.Plane(origin=plane_origin, normal=plane_normal)
+            sketch = cq.Workplane(plane)
+        else:
+            sketch = cq.Workplane("XY")
 
-        start_point = sketch_lines[0][0]
-        sketch = sketch.moveTo(start_point['x'] * scale, -start_point['y'] * scale)
+        # Convert 3D world coordinates to local 2D plane coordinates
+        local_coords = [sketch.plane.toLocalCoords(cq.Vector(p)) for line in sketch_lines for p in line]
 
-        for line in sketch_lines:
-            end_point = line[1]
-            sketch = sketch.lineTo(end_point['x'] * scale, -end_point['y'] * scale)
+        sketch = sketch.moveTo(local_coords[0].x, local_coords[0].y)
+        for i in range(1, len(local_coords)):
+            # Each line segment is two points
+            if i % 2 != 0:
+                sketch = sketch.lineTo(local_coords[i].x, local_coords[i].y)
 
         sketch = sketch.close()
 
-        extruded_shape = sketch.extrude(10)
+        extruded_shape = sketch.extrude(extrude_length)
 
         base_model = get_current_model()
         if base_model:
-            logging.info("Unioning new shape with existing model.")
-            new_model = base_model.union(extruded_shape)
+            if extrude_type == 'add':
+                logging.info("Unioning new shape with existing model.")
+                new_model = base_model.union(extruded_shape)
+            elif extrude_type == 'cut':
+                logging.info("Cutting shape from existing model.")
+                new_model = base_model.cut(extruded_shape)
+            else:
+                raise ValueError(f"Unknown extrude_type: {extrude_type}")
         else:
             logging.info("Creating new model from extruded shape.")
             new_model = extruded_shape

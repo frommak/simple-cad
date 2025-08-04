@@ -3,9 +3,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
 // Global variables for the 3D scene
-let camera, scene, renderer, controls;
+let camera, scene, renderer, controls, raycaster, planeHelper;
+const mouse = new THREE.Vector2();
+let selectedPlane = null;
+
 // Global variables for the 2D sketching
-let sketchCanvas, sketchCtx, sketchMode = false, drawing = false;
+let sketchCanvas, sketchCtx, sketchMode = false, planeSelectionMode = false, drawing = false;
 let currentLine = [], sketchLines = [];
 let snappedPoint = null;
 const snapRadius = 10; // Proximity to snap in pixels
@@ -43,12 +46,14 @@ function init() {
     const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
     directionalLight.position.set(10, 20, 5);
     scene.add(directionalLight);
+    raycaster = new THREE.Raycaster();
 
     loadModel();
 
-    sketchBtn.addEventListener('click', toggleSketchMode);
+    sketchBtn.addEventListener('click', enterPlaneSelectionMode);
     lineBtn.addEventListener('click', () => {});
     extrudeBtn.addEventListener('click', extrude);
+    renderer.domElement.addEventListener('click', onDocumentMouseClick, false);
     sketchCanvas.addEventListener('mousedown', onMouseDown);
     sketchCanvas.addEventListener('mousemove', onMouseMove);
     window.addEventListener('resize', onWindowResize, false);
@@ -63,17 +68,34 @@ function extrude() {
         alert("Sketch is empty. Draw some lines first.");
         return;
     }
+
+    const extrudeLength = document.getElementById('extrude-length').value;
+    const extrudeType = document.getElementById('extrude-type').value;
+
+    const payload = {
+        lines: sketchLines.map(line => [line[0].toArray(), line[1].toArray()]),
+        extrude_length: parseFloat(extrudeLength),
+        extrude_type: extrudeType,
+    };
+
+    if (selectedPlane) {
+        payload.plane_normal = selectedPlane.normal.toArray();
+        // A point on the plane can be found by multiplying the normal by the constant
+        const planeOrigin = selectedPlane.normal.clone().multiplyScalar(-selectedPlane.constant);
+        payload.plane_origin = planeOrigin.toArray();
+    }
+
     console.log(`Sending sketch with ${sketchLines.length} lines to backend for extrusion.`);
     fetch('/extrude', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lines: sketchLines }),
+        body: JSON.stringify(payload),
     })
     .then(response => response.json())
     .then(data => {
         if (data.status === 'success') {
             console.info("Extrusion successful.");
-            toggleSketchMode();
+            exitSketchMode();
             loadModel();
         } else {
             console.error('Extrusion failed:', data.message);
@@ -110,30 +132,119 @@ function loadModel() {
     });
 }
 
+function enterPlaneSelectionMode() {
+    planeSelectionMode = true;
+    const sketchBtn = document.getElementById('sketch-btn');
+    sketchBtn.textContent = 'Cancel Selection';
+    sketchBtn.removeEventListener('click', enterPlaneSelectionMode);
+    sketchBtn.addEventListener('click', cancelPlaneSelection);
+    controls.enabled = true; // Keep controls enabled for selecting a plane
+}
+
+function cancelPlaneSelection() {
+    planeSelectionMode = false;
+    const sketchBtn = document.getElementById('sketch-btn');
+    sketchBtn.textContent = 'New Sketch';
+    sketchBtn.removeEventListener('click', cancelPlaneSelection);
+    sketchBtn.addEventListener('click', enterPlaneSelectionMode);
+    if (planeHelper) {
+        scene.remove(planeHelper);
+        planeHelper = null;
+    }
+}
+
+function onDocumentMouseClick(event) {
+    if (!planeSelectionMode) return;
+
+    mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+    mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(mouse, camera);
+
+    const model = scene.getObjectByName("current_model");
+    if (!model) return;
+
+    const intersects = raycaster.intersectObject(model);
+
+    if (intersects.length > 0) {
+        const intersection = intersects[0];
+        const face = intersection.face;
+        const point = intersection.point;
+
+        // The normal is in local space, so we transform it to world space.
+        const normal = face.normal.clone().transformDirection(model.matrixWorld).normalize();
+
+        selectedPlane = new THREE.Plane();
+        selectedPlane.setFromNormalAndCoplanarPoint(normal, point);
+
+        console.log("Selected a plane:", selectedPlane);
+        planeSelectionMode = false;
+
+        if (planeHelper) scene.remove(planeHelper);
+        planeHelper = new THREE.PlaneHelper(selectedPlane, 5, 0xff0000);
+        scene.add(planeHelper);
+
+        enterSketchMode();
+    }
+}
+
 /**
  * Toggles between the 3D view and the 2D sketch mode.
  */
-function toggleSketchMode() {
-    sketchMode = !sketchMode;
-    console.log(`Toggling sketch mode. New mode: ${sketchMode ? 'On' : 'Off'}`);
-    sketchCanvas.style.display = sketchMode ? 'block' : 'none';
-    document.getElementById('line-btn').style.display = sketchMode ? 'inline-block' : 'none';
-    document.getElementById('extrude-btn').style.display = sketchMode ? 'inline-block' : 'none';
-    document.getElementById('sketch-btn').textContent = sketchMode ? 'Finish Sketch' : 'New Sketch';
-    controls.enabled = !sketchMode;
-    if (sketchMode) {
-        sketchLines = [];
-        currentLine = [];
-        drawSketch();
-    }
+function enterSketchMode() {
+    sketchMode = true;
+    console.log(`Entering sketch mode.`);
+    sketchCanvas.style.display = 'block';
+    document.getElementById('line-btn').style.display = 'inline-block';
+    document.getElementById('extrude-options').style.display = 'inline-block';
+    const sketchBtn = document.getElementById('sketch-btn');
+    sketchBtn.textContent = 'Finish Sketch';
+    sketchBtn.removeEventListener('click', cancelPlaneSelection);
+    sketchBtn.addEventListener('click', exitSketchMode);
+    controls.enabled = false;
+    sketchLines = [];
+    currentLine = [];
+    drawSketch();
 }
+
+function exitSketchMode() {
+    sketchMode = false;
+    console.log(`Exiting sketch mode.`);
+    sketchCanvas.style.display = 'none';
+    document.getElementById('line-btn').style.display = 'none';
+    document.getElementById('extrude-options').style.display = 'none';
+    const sketchBtn = document.getElementById('sketch-btn');
+    sketchBtn.textContent = 'New Sketch';
+    sketchBtn.removeEventListener('click', exitSketchMode);
+    sketchBtn.addEventListener('click', enterPlaneSelectionMode);
+    controls.enabled = true;
+
+    if (planeHelper) {
+        scene.remove(planeHelper);
+        planeHelper = null;
+    }
+    selectedPlane = null;
+}
+
+function get3DPoint(event) {
+    if (!selectedPlane) return null;
+
+    mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+    mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(mouse, camera);
+
+    const intersectionPoint = new THREE.Vector3();
+    raycaster.ray.intersectPlane(selectedPlane, intersectionPoint);
+    return intersectionPoint;
+}
+
 
 /**
  * Handles the mouse down event for drawing on the sketch canvas.
  */
 function onMouseDown(event) {
     if (!sketchMode) return;
-    let point = { x: event.clientX, y: event.clientY };
+    let point = get3DPoint(event);
+    if (!point) return;
 
     if (snappedPoint) {
         console.log("Using snapped point:", snappedPoint);
@@ -150,7 +261,7 @@ function onMouseDown(event) {
         console.log(`Finished line. Total lines: ${sketchLines.length}`);
         currentLine = [];
     }
-    onMouseMove(event);
+    onMouseMove(event); // To update snap point for next line
     drawSketch();
 }
 
@@ -159,14 +270,16 @@ function onMouseDown(event) {
  */
 function onMouseMove(event) {
     if (!sketchMode) return;
-    const currentPos = { x: event.clientX, y: event.clientY };
+    const currentPos = get3DPoint(event);
+    if (!currentPos) return;
+
     let oldSnap = snappedPoint;
     snappedPoint = null;
+    const snapRadius3D = 0.5; // Snap radius in 3D world units
 
     for (const line of sketchLines) {
         for (const point of line) {
-            const dist = Math.sqrt(Math.pow(point.x - currentPos.x, 2) + Math.pow(point.y - currentPos.y, 2));
-            if (dist < snapRadius) {
+            if (point.distanceTo(currentPos) < snapRadius3D) {
                 snappedPoint = point;
                 break;
             }
@@ -180,8 +293,15 @@ function onMouseMove(event) {
     if (drawing) {
         drawSketch(snappedPoint || currentPos);
     } else {
-        drawSketch();
+        drawSketch(); // Redraw to show snap points
     }
+}
+
+function projectTo2D(point3D) {
+    const p = point3D.clone().project(camera);
+    const x = (p.x + 1) / 2 * sketchCanvas.width;
+    const y = -(p.y - 1) / 2 * sketchCanvas.height;
+    return { x, y };
 }
 
 /**
@@ -193,26 +313,31 @@ function drawSketch(tempPoint) {
     sketchCtx.lineWidth = 2;
 
     for (const line of sketchLines) {
+        const p1 = projectTo2D(line[0]);
+        const p2 = projectTo2D(line[1]);
         sketchCtx.beginPath();
-        sketchCtx.moveTo(line[0].x, line[0].y);
-        sketchCtx.lineTo(line[1].x, line[1].y);
+        sketchCtx.moveTo(p1.x, p1.y);
+        sketchCtx.lineTo(p2.x, p2.y);
         sketchCtx.stroke();
     }
 
     if (currentLine.length > 0) {
+        const p1 = projectTo2D(currentLine[0]);
         sketchCtx.beginPath();
-        sketchCtx.moveTo(currentLine[0].x, currentLine[0].y);
+        sketchCtx.moveTo(p1.x, p1.y);
         const endPoint = tempPoint || currentLine[1];
         if (endPoint) {
-            sketchCtx.lineTo(endPoint.x, endPoint.y);
+            const p2 = projectTo2D(endPoint);
+            sketchCtx.lineTo(p2.x, p2.y);
         }
         sketchCtx.stroke();
     }
 
     if (snappedPoint) {
+        const p = projectTo2D(snappedPoint);
         sketchCtx.fillStyle = 'red';
         sketchCtx.beginPath();
-        sketchCtx.arc(snappedPoint.x, snappedPoint.y, snapRadius / 2, 0, 2 * Math.PI);
+        sketchCtx.arc(p.x, p.y, snapRadius / 2, 0, 2 * Math.PI);
         sketchCtx.fill();
     }
 }

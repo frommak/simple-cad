@@ -40,7 +40,16 @@
     <div id="gui">
         <button id="sketch-btn">New Sketch</button>
         <button id="line-btn" style="display: none;">Line</button>
-        <button id="extrude-btn" style="display: none;">Extrude</button>
+        <div id="extrude-options" style="display: none;">
+            <label for="extrude-type">Operation:</label>
+            <select id="extrude-type">
+                <option value="add">Add</option>
+                <option value="cut">Cut</option>
+            </select>
+            <label for="extrude-length">Length:</label>
+            <input type="range" id="extrude-length" min="1" max="50" value="10" />
+            <button id="extrude-btn">Extrude</button>
+        </div>
     </div>
 
     <script type="importmap">
